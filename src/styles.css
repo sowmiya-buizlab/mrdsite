@@ -724,7 +724,7 @@
   align-items: center;
   justify-content: center;
   gap: 1rem;
-  margin-top: 6rem;            /* room for the ribbon hanging under the book */
+  margin-top: 3.5rem;           /* keeps the indicators close to the hanging ribbon */
 }
 
 /* ---- tablet / desktop ----
@@ -757,7 +757,7 @@
   .pb-leaf { left: 49.74%; width: 44.6%; }
   /* the picture already has the cover, page edges and ribbon */
   .pb-cover-base, .pb-page-block, .pb-ribbon { display: none; }
-  .photo-book-controls { margin-top: 1.75rem; }
+  .photo-book-controls { margin-top: .75rem; }
 
   /* picture file not found -> the same kind of cover is built with CSS instead */
   .photo-book-stage.no-bg .pb-cover-base { display: block; left: 3.7%; top: 1.7%; bottom: auto; width: 93%; height: 81%; transform: none; }
@@ -769,24 +769,23 @@
 .pb-opening-cover {
   position: absolute;
   z-index: 30;
-  inset: 0;
+  left: 49.74%;
+  top: 3.3%;
+  width: 44.6%;
+  height: 76.5%;
   overflow: hidden;
-  opacity: 0;
+  opacity: 1;
   pointer-events: none;
-  transition: opacity 420ms ease;
+  transform: rotateY(-180deg);
+  transform-origin: left center;
+  backface-visibility: hidden;
+  transition: transform 850ms cubic-bezier(.645,.045,.355,1);
 }
 .pb-opening-cover.is-active {
-  opacity: 1;
+  transform: rotateY(0deg);
   pointer-events: auto;
 }
-.photo-book-stage.is-opening::after,
-.photo-book-stage.is-opening .pb-stage-bg,
-.photo-book-stage.is-opening .pb-cover-base,
-.photo-book-stage.is-opening .pb-page-block,
-.photo-book-stage.is-opening .pb-ribbon,
-.photo-book-stage.is-opening .pb-book {
-  display: none;
-}
+.photo-book-stage.is-opening .pb-book { display: none; }
 .pb-opening-cover > img {
   display: block;
   width: 100%;
@@ -794,6 +793,7 @@
   max-width: none;
   object-fit: cover;
   object-position: center;
+  pointer-events: none;
 }
 .pb-opening-hit {
   position: absolute;
@@ -812,11 +812,11 @@
   .pb-opening-cover { transition-duration: .01ms; }
 }
 @media (max-width: 639px) {
-  /* Keep the landscape MRD cover uncropped on phones; event spreads use the taller book ratio. */
-  .photo-book-stage.is-opening { aspect-ratio: 1536 / 783; }
+  /* The MRD Mahal title page occupies the same bottom leaf as an event spread. */
+  .pb-opening-cover { left: 7%; top: 50%; width: 86%; height: 47.6%; transform: rotateX(180deg); transform-origin: center top; }
+  .pb-opening-cover > img { object-position: center 70%; }
+  .pb-opening-cover.is-active { transform: rotateX(0deg); }
 }
-.photo-book.is-opening .photo-book-controls { margin-top: 1rem; }
-
 @media (prefers-reduced-motion: reduce) {
   .photo-book,
   .pb-leaf,
@@ -1365,6 +1365,67 @@
   html { scroll-behavior:auto; }
   *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
 }
+
+/* Mobile opening cover uses the whole book frame; hide the unused page stack
+   behind it and keep the dangling charm off the narrow layout. */
+@media (max-width: 639px) {
+  .photo-book-stage { overflow: hidden; }
+  .photo-book-stage.is-opening .pb-cover-base,
+  .photo-book-stage.is-opening .pb-page-block,
+  .photo-book-stage.is-opening .pb-ribbon,
+  .photo-book-stage:not(.is-opening) .pb-ribbon { display: none; }
+  .pb-opening-cover {
+    left: 7%;
+    top: 4%;
+    width: 86%;
+    height: 92%;
+    transform-origin: center center;
+  }
+  .pb-opening-cover > img { object-fit: contain; object-position: center; }
+}
+
+/* Keep mobile album leaves aligned to the top/bottom book frame. */
+@media (max-width: 639px) {
+  .pb-leaf.is-stack-right,
+  .pb-leaf.is-stack-left {
+    --ty: 0px;
+  }
+}
+
+/* Event album pages fill the book's paper area, without corner gutters. */
+.pb-book { inset: 0; height: 100%; }
+.pb-leaf { left: 50.3%; top: 3%; width: 46%; height: 79.8%; }
+.pb-face,
+.pb-face-front,
+.pb-face-back { border-radius: 0; }
+.pb-opening-cover { left: 50.3%; top: 3%; width: 46%; height: 79.8%; }
+
+@media (min-width: 640px) {
+  .photo-book-stage.is-opening .pb-stage-bg { display: none; }
+  .photo-book-stage.is-opening .pb-cover-base {
+    display: block;
+    left: 3%;
+    top: 1%;
+    bottom: auto;
+    width: 94%;
+    height: 82%;
+    transform: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .pb-leaf { left: 0; top: 50%; width: 100%; height: 50%; transform-origin: center top; }
+  .pb-opening-cover { left: 0; top: 50%; width: 100%; height: 50%; transform-origin: center top; }
+  .pb-leaf.is-stack-right { --ty: 0px; --tz: calc(var(--n) * -1px - 1px); }
+  .pb-leaf.is-stack-left { --ty: 0px; --tz: calc(var(--n) * -1px - 1px); }
+  .pb-face,
+  .pb-face-back { background: #fff; }
+  .pb-face::before { background: none; }
+  .pb-leaf.is-stack-left .pb-dim,
+  .pb-leaf.is-stack-right .pb-dim { background: rgb(0 0 0 / .12); }
+  .pb-ribbon { z-index: 31; left: calc(50% - .95rem); }
+}
+.photo-book-stage.is-opening .pb-ribbon { display: none; }
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
@@ -2102,7 +2163,7 @@
   align-items: center;
   justify-content: center;
   gap: 1rem;
-  margin-top: 6rem;            /* room for the ribbon hanging under the book */
+  margin-top: 3.5rem;           /* keeps the indicators close to the hanging ribbon */
 }
 
 /* ---- tablet / desktop ----
@@ -2135,7 +2196,7 @@
   .pb-leaf { left: 49.74%; width: 44.6%; }
   /* the picture already has the cover, page edges and ribbon */
   .pb-cover-base, .pb-page-block, .pb-ribbon { display: none; }
-  .photo-book-controls { margin-top: 1.75rem; }
+  .photo-book-controls { margin-top: .75rem; }
 
   /* picture file not found -> the same kind of cover is built with CSS instead */
   .photo-book-stage.no-bg .pb-cover-base { display: block; left: 3.7%; top: 1.7%; bottom: auto; width: 93%; height: 81%; transform: none; }
@@ -2689,4 +2750,26 @@
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior:auto; }
   *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
+}
+
+/* Mobile opening cover uses the whole book frame; hide the unused page stack
+   behind it and keep the dangling charm off the narrow layout. */
+@media (max-width: 639px) {
+  .photo-book-stage { overflow: hidden; }
+  .photo-book-stage.is-opening .pb-cover-base,
+  .photo-book-stage.is-opening .pb-page-block,
+  .photo-book-stage.is-opening .pb-ribbon,
+  .photo-book-stage:not(.is-opening) .pb-ribbon { display: none; }
+  .pb-opening-cover {
+    left: 7%;
+    top: 4%;
+    width: 86%;
+    height: 92%;
+    transform-origin: center center;
+  }
+  .pb-opening-cover > img { object-fit: contain; object-position: center; }
+}
+@media (max-width: 639px) {
+  .pb-leaf.is-stack-right,
+  .pb-leaf.is-stack-left { --ty: 0px; }
 }

@@ -45,8 +45,7 @@ const buizlabWhiteLogoAsset = { url: assetUrl("buizlab-logo-white", false) || as
 
 /* Event Types section background pattern — put  event-types-bg.jpg  in src/assets */
 const eventsBg = assetUrl("event-types-bg", false);
-/* Event Types BOOK COVER picture — the open book with the maroon cardboard cover, cream page and ribbon (TRANSPARENT background, no black).
-   Put  event-book-cover.webp  (or .png) in src/assets. If the file is missing the cover is drawn with CSS instead. */
+/* Event Types book background — the open book with maroon cover, cream page and ribbon (transparent background). */
 const bookBg = assetUrl("event-book-cover");
 /* hero banner photo — put the file in src/assets as  hero-banner.jpeg  (.jpg / .png / .webp also fine); old banner is used if it is missing */
 const heroBanner = assetUrl("mrd-hero-banner", false) || assetUrl("hero-banner", false) || bannerAsset.url;
@@ -133,7 +132,17 @@ const pickImage = (folder: "event-types" | "venue" | "blog", name: string, fallb
 
 export const Route = createFileRoute("/")({
   head: () => ({
-    links: canonicalUrl("/") ? [{ rel: "canonical", href: canonicalUrl("/")! }] : [],
+    links: [
+      ...(canonicalUrl("/") ? [{ rel: "canonical", href: canonicalUrl("/")! }] : []),
+      {
+        rel: "preload",
+        as: "image",
+        href: "/hero-800.jpg",
+        fetchpriority: "high",
+        imagesrcset: "/hero-480.jpg 480w, /hero-800.jpg 800w, /hero-1600.jpg 1600w",
+        imagesizes: "100vw",
+      },
+    ],
     meta: [
     { title: "MRD Mahal | Grand Wedding Venue" },
     { name: "description", content: SITE_DESCRIPTION },
@@ -152,8 +161,6 @@ export const Route = createFileRoute("/")({
 /* NAV — [label shown in the bar, id of the section it scrolls to]. "Legacy" opens the Our Legacy section (id "about"). */
 const nav = [["Legacy","about"],["Mini Hall","mini-hall"],["Max Hall","max-hall"],["Calendar","calendar"],["Book Venue","quick-enquiry"],["Gallery","gallery"],["Blog","blog"]] as const;
 const eventTypes = ["Weddings & Receptions","Engagements & Muhurtham Functions","Birthday Parties","Seemantham & Baby Showers","Corporate & Cultural Events","Family Gatherings","Stall showcasing"];
-// Static opening cover for the Event Types photo book; event photos turn separately after it opens.
-const eventBookCover = pickImage("event-types", "mrd-mahal-opening");
 // Event Types photos (same order as `eventTypes`) — files live in src/assets/event-types/
 // wedding / birthday / corporate have NO fallback on purpose: a missing file shows a placeholder instead of a wrong photo
 const eventImages = [
@@ -385,7 +392,7 @@ function SpreadPhoto({src,alt,side,pos}:{src?:string;alt:string;side:"left"|"rig
   useEffect(()=>{setFailed(!src)},[src]);
   if(failed) return <div className={`pb-spread pb-spread-${side}`}><span className="photo-book-placeholder" role="img" aria-label={alt}><span>{side==="left"?alt:""}</span></span></div>;
   return <div className={`pb-spread pb-spread-${side}`}>
-    <img className="pb-spread-img" src={src} alt={alt} draggable={false} decoding="async" style={{objectPosition:pos??"50% 50%"}} onError={()=>setFailed(true)}/>
+    <img className="pb-spread-img" src={src} alt={alt} loading="lazy" draggable={false} decoding="async" style={{objectPosition:pos??"50% 50%"}} onError={()=>setFailed(true)}/>
   </div>;
 }
 
@@ -398,28 +405,29 @@ function SpreadPhoto({src,alt,side,pos}:{src?:string;alt:string;side:"left"|"rig
    AUTO FLIP: while the book is on screen it turns to the next page every AUTO_FLIP_MS (3 seconds) and goes back to the first page after the last one.
    The timer restarts after every page change (also manual ones) and waits while a finger / mouse button is pressed on the book. */
 const AUTO_FLIP_MS = 3000;   // change this number (milliseconds) to make the book flip faster / slower
-function PhotoBook({items,label,cover}:{items:readonly (readonly [string,string,string])[];label:string;cover:string}) {
+function PhotoBook({items,label}:{items:readonly (readonly [string,string,string])[];label:string}) {
   const total=items.length;
   const [turn,setTurn]=useState({index:0,from:0}); const {index,from}=turn;
   const [coverVisible,setCoverVisible]=useState(true);
+  const [hasInteracted,setHasInteracted]=useState(false);
   const isOpeningCover=coverVisible;
   const drag=useRef<number|null>(null);
   const suppressClick=useRef(false);
   const ref=useRef<HTMLDivElement>(null); const [visible,setVisible]=useState(false); const [inView,setInView]=useState(false); const [paused,setPaused]=useState(false);
   useEffect(()=>{const el=ref.current;if(!el)return;const observer=new IntersectionObserver(entries=>{const hit=entries.some(e=>e.isIntersecting);setInView(hit);if(hit)setVisible(true)},{threshold:0.15});observer.observe(el);return()=>observer.disconnect()},[]);
   const go=(n:number)=>setTurn(t=>{const next=Math.max(0,Math.min(total-1,n));return next===t.index?t:{index:next,from:t.index}});
+  const openCover=()=>{setHasInteracted(false);setTurn({index:0,from:0});setCoverVisible(false)};
   const returnToCover=()=>{setTurn({index:0,from:0});setCoverVisible(true)};
-  // The cover opens directly to Weddings; event spreads turn one by one, then return straight to the cover.
+  // The MRD Mahal cover waits for an intentional open; event spreads may auto-turn until the visitor uses a control.
   useEffect(()=>{
-    if(!inView||paused||total<2)return;
+    if(!inView||paused||hasInteracted||coverVisible||total<2)return;
     if(typeof window!=="undefined"&&window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
     const timer=window.setTimeout(()=>{
-      if(coverVisible){setCoverVisible(false);setTurn({index:0,from:0});return}
       if(index>=total-1){returnToCover();return}
       go(index+1);
     },AUTO_FLIP_MS);
     return()=>window.clearTimeout(timer);
-  },[inView,paused,index,total,coverVisible]);
+  },[inView,paused,index,total,coverVisible,hasInteracted]);
   // when jumping several spreads (dots), the pages in between turn one after another
   const lo=Math.min(from,index); const hi=Math.max(from,index); const goingNext=index>=from;
   return <div
@@ -429,13 +437,14 @@ function PhotoBook({items,label,cover}:{items:readonly (readonly [string,string,
     aria-roledescription="carousel"
     aria-label={label}
     tabIndex={0}
-    onKeyDown={e=>{if(e.key==="ArrowRight"){e.preventDefault();if(isOpeningCover){setTurn({index:0,from:0});setCoverVisible(false)}else if(index>=total-1)returnToCover();else go(index+1)}else if(e.key==="ArrowLeft"){e.preventDefault();if(!isOpeningCover){if(index===0)returnToCover();else go(index-1)}}}}
-    onPointerDown={e=>{drag.current=e.clientX;suppressClick.current=false;setPaused(true);e.currentTarget.setPointerCapture(e.pointerId)}}
+    onKeyDown={e=>{if(e.key==="ArrowRight"){e.preventDefault();setHasInteracted(true);if(isOpeningCover)openCover();else if(index>=total-1)returnToCover();else go(index+1)}else if(e.key==="ArrowLeft"){e.preventDefault();setHasInteracted(true);if(!isOpeningCover){if(index===0)returnToCover();else go(index-1)}}}}
+    onPointerDown={e=>{drag.current=e.clientX;suppressClick.current=false;setPaused(true);setHasInteracted(true)}}
+    onPointerMove={e=>{if(drag.current!==null&&Math.abs(e.clientX-drag.current)>10&&e.target instanceof Element&&e.target.closest(".photo-book-stage")&&!e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.setPointerCapture(e.pointerId)}}
     onPointerUp={e=>{
       const start=drag.current;drag.current=null;setPaused(false);if(start===null)return;
       const dx=e.clientX-start;if(Math.abs(dx)<=50)return;
       suppressClick.current=true;window.setTimeout(()=>{suppressClick.current=false},500);
-      if(isOpeningCover){if(dx<0){setTurn({index:0,from:0});setCoverVisible(false)}return}
+      if(isOpeningCover){if(dx<0)openCover();return}
       if(dx<0){if(index>=total-1)returnToCover();else go(index+1)}
       else if(index===0)returnToCover();else go(index-1);
     }}
@@ -495,17 +504,17 @@ function PhotoBook({items,label,cover}:{items:readonly (readonly [string,string,
         })}
       </div>
       <div className={`pb-opening-cover${isOpeningCover?" is-active":""}`} aria-hidden={!isOpeningCover}>
-        <img src={cover} alt="" draggable={false} fetchPriority="high" decoding="async"/>
-        <button type="button" className="pb-opening-hit" tabIndex={isOpeningCover?0:-1} aria-label={`Open ${items[0][1].trim()}`} onClick={()=>{if(suppressClick.current){suppressClick.current=false;return}setTurn({index:0,from:0});setCoverVisible(false)}}/>
+        <img src="/mrd-opening-page.jpg" alt="MRD Mahal cover page" draggable={false} loading="lazy" decoding="async"/>
+        <button type="button" className="pb-opening-hit" tabIndex={isOpeningCover?0:-1} aria-label={`Open ${items[0][1].trim()}`} onClick={()=>{if(suppressClick.current){suppressClick.current=false;return}openCover()}}/>
       </div>
     </div>
     <div className="photo-book-controls">
-      <Button type="button" variant="outline" size="icon" className="size-11 rounded-full" aria-label="Previous page" disabled={isOpeningCover} onClick={()=>index===0?returnToCover():go(index-1)}><ChevronLeft aria-hidden="true"/></Button>
+      <Button type="button" variant="outline" size="icon" className="size-11 rounded-full" aria-label="Previous page" disabled={isOpeningCover} onClick={()=>{setHasInteracted(true);index===0?returnToCover():go(index-1)}}><ChevronLeft aria-hidden="true"/></Button>
       <div className="flex items-center gap-1" aria-label="Select page">
         <Button type="button" variant="ghost" size="icon" className="size-8 rounded-full p-0" aria-label="Show MRD Mahal cover" aria-current={isOpeningCover?"true":undefined} onClick={returnToCover}><span aria-hidden="true" className={`size-2.5 rounded-full border border-primary ${isOpeningCover?"bg-primary":"bg-transparent"}`}/></Button>
-        {items.map(([,title],i)=><Button key={title} type="button" variant="ghost" size="icon" className="size-8 rounded-full p-0" aria-label={`Show ${title.trim()}`} aria-current={!isOpeningCover&&index===i?"true":undefined} onClick={()=>{setTurn(t=>({index:i,from:t.index}));setCoverVisible(false)}}><span aria-hidden="true" className={`size-2.5 rounded-full border border-primary ${!isOpeningCover&&index===i?"bg-primary":"bg-transparent"}`}/></Button>)}
+        {items.map(([,title],i)=><Button key={title} type="button" variant="ghost" size="icon" className="size-8 rounded-full p-0" aria-label={`Show ${title.trim()}`} aria-current={!isOpeningCover&&index===i?"true":undefined} onClick={()=>{setHasInteracted(true);setTurn(t=>({index:i,from:isOpeningCover?0:t.index}));setCoverVisible(false)}}><span aria-hidden="true" className={`size-2.5 rounded-full border border-primary ${!isOpeningCover&&index===i?"bg-primary":"bg-transparent"}`}/></Button>)}
       </div>
-      <Button type="button" variant="outline" size="icon" className="size-11 rounded-full" aria-label="Next page" onClick={()=>isOpeningCover?(setTurn({index:0,from:0}),setCoverVisible(false)):index===total-1?returnToCover():go(index+1)}><ChevronRight aria-hidden="true"/></Button>
+      <Button type="button" variant="outline" size="icon" className="size-11 rounded-full" aria-label="Next page" onClick={()=>{setHasInteracted(true);isOpeningCover?openCover():index===total-1?returnToCover():go(index+1)}}><ChevronRight aria-hidden="true"/></Button>
     </div>
     <p className="sr-only" aria-live="polite">{isOpeningCover?"MRD Mahal cover":`Page ${index+1} of ${total}: ${items[index][1].trim()}`}</p>
   </div>
@@ -570,11 +579,11 @@ function LegacyPhotos() {
   },[inView]);
   // slot 0 = frame 1, slot 1 = frame 2 — each slot shows one of the two photos and they trade places on every swap
   const isOn=(slot:number,i:number)=>i===((slot+(swapped?1:0))%2);
-  const frame=(slot:number)=>legacyShots.map((s,i)=>s.src?<img key={i} className={`legacy-photo-img${isOn(slot,i)?" is-on":""}`} src={s.src} alt={s.alt} aria-hidden={!isOn(slot,i)} decoding="async" draggable={false} style={{objectPosition:s.pos}}/>:null);
+  const frame=(slot:number)=>legacyShots.map((s,i)=>s.src?<img key={i} className={`legacy-photo-img${isOn(slot,i)?" is-on":""}`} src={s.src} alt={s.alt} aria-hidden={!isOn(slot,i)} loading="lazy" decoding="async" draggable={false} style={{objectPosition:s.pos}}/>:null);
   return <div ref={ref} className="legacy-photos">
     <div className="legacy-clip legacy-clip-2"><div className="legacy-photo legacy-photo-2">{frame(1)}</div></div>
     <div className="legacy-clip legacy-clip-1"><div className="legacy-photo legacy-photo-1">{frame(0)}</div></div>
-    <div className="legacy-clip"><div className="legacy-photo legacy-photo-3">{legacyHall&&<img className="legacy-photo-img is-on" src={legacyHall} alt="Decorated MRD Mahal wedding hall with a flower-lined aisle and golden chairs" decoding="async" draggable={false} style={{objectPosition:"50% 60%"}}/>}</div></div>
+    <div className="legacy-clip"><div className="legacy-photo legacy-photo-3">{legacyHall&&<img className="legacy-photo-img is-on" src={legacyHall} alt="Decorated MRD Mahal wedding hall with a flower-lined aisle and golden chairs" loading="lazy" decoding="async" draggable={false} style={{objectPosition:"50% 60%"}}/>}</div></div>
   </div>
 }
 
@@ -770,7 +779,7 @@ function AvailabilityCalendar() {
   const selectedBooking = bookings.find((booking) => booking.date === selectedInputDate && booking.status === "booked");
   const isBooked = Boolean(selectedBooking);
   const selectedStatus = isBooked ? "Booked" : selectedMuhurtham ? "Muhurtham" : "Available";
-  const statusBarClass = isBooked ? "bg-red-700 text-white" : selectedMuhurtham ? "bg-amber-400 text-primary" : "bg-green-600 text-white";
+  const statusBarClass = isBooked ? "bg-primary text-primary-foreground" : selectedMuhurtham ? "bg-amber-400 text-primary" : "bg-green-600 text-white";
   const upcomingMuhurtham = muhurthamDataMonth === calendarMonthKey ? Object.keys(muhurthamDates).filter((date) => date.startsWith(`${calendarMonthKey}-`) && date >= selectedInputDate).sort() : [];
   const isToday = selectedDate.toDateString() === new Date().toDateString();
   useEffect(() => {
@@ -831,7 +840,7 @@ function AvailabilityCalendar() {
         <aside className="order-2 min-w-0 border border-primary/10 bg-white p-4 shadow-sm sm:p-5 md:p-6 lg:order-1">
           <p className="text-[10px] uppercase tracking-wide text-muted-foreground">◉ {isToday ? "இன்று · Today" : "Selected date"}</p>
           <h3 className="display-heading mt-1.5 text-2xl leading-[1.05] text-primary">{selectedDate.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })},<br/>{selectedDate.getFullYear()}</h3>
-          {selectedBooking && <div ref={bookingDetailRef} className="mt-3 border-l-4 border-red-600 bg-red-50 px-4 py-3 text-sm text-red-950"><p className="font-bold">Booking details · Booked</p><p className="mt-1">Date: {selectedDate.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })} / {selectedBooking.tamilMonth}</p><p>Event: <strong>{selectedBooking.function}</strong></p><p>Booked under: {selectedBooking.customerName}</p><p>Location: {selectedBooking.location}</p></div>}
+          {selectedBooking && <div ref={bookingDetailRef} className="mt-3 border-l-4 border-primary bg-primary/5 px-4 py-3 text-sm text-primary"><p className="font-bold">Booking details · Booked</p><p className="mt-1">Date: {selectedDate.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })} / {selectedBooking.tamilMonth}</p><p>Event: <strong>{selectedBooking.function}</strong></p><p>Booked under: {selectedBooking.customerName}</p><p>Location: {selectedBooking.location}</p></div>}
           <div className="mt-3 flex items-start gap-3 border-b border-primary/10 pb-3"><span className="display-heading text-4xl leading-none text-primary">{selectedDate.getDate()}</span><div className="border-l border-gold pl-3 text-xs text-muted-foreground"><p className="font-medium text-primary">{tamilDate || (panchangLoading ? "தமிழ் தேதி ஏற்றப்படுகிறது…" : "தமிழ் தேதி கிடைக்கவில்லை")}</p><p className="mt-1">{selectedDate.toLocaleDateString("ta-IN", { weekday: "long" })}</p>{nakshatra[0] && <p className="mt-1">நட்சத்திரம்: {nakshatra[0]}</p>}{tithi[0] && <p className="mt-1">திதி: {tithi[0]}</p>}</div></div>
           <div aria-label="Daily auspicious and inauspicious times" className="mt-2 max-h-36 space-y-2 overflow-y-auto overscroll-contain pr-1 touch-pan-y sm:max-h-40">
             {([["NALLA NERAM", goodTimes, "bg-[#f5f3eb] text-primary", "☀"], ["GOWRI NALLA NERAM", gowriTimes, "bg-emerald-50 text-emerald-800", "✦"], ["INAUSPICIOUS TIMES", inauspiciousTimes, "bg-red-50 text-red-700", "⊘"]] as const).map(([label, times, style, icon]) => <div key={label} className={`grid min-w-0 grid-cols-1 gap-x-2 gap-y-1 px-3 py-2 text-[11px] min-[400px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] ${style}`}><span className="flex items-center gap-2 font-semibold"><span className="text-base" aria-hidden="true">{icon}</span>{label}</span><div className="min-w-0 text-left min-[400px]:text-right">{panchangLoading ? <span>Loading…</span> : times.length ? times.map((time, index) => <p key={`${time}-${index}`} className="break-words">{time}</p>) : <span className="text-muted-foreground">Unavailable</span>}</div></div>)}
@@ -843,9 +852,9 @@ function AvailabilityCalendar() {
         </aside>
         <div className="order-1 min-w-0 border border-primary/10 bg-white p-4 shadow-sm sm:p-5 md:p-8 lg:order-2"><div className="flex items-center justify-between gap-3"><Button type="button" variant="outline" size="icon" aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><ChevronLeft/></Button><h3 className="display-heading text-center text-xl text-primary sm:text-2xl">{month.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</h3><Button type="button" variant="outline" size="icon" aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><ChevronRight/></Button></div>
           <div className="mt-6 grid grid-cols-7 gap-1 text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <span key={day} className="py-2">{day}</span>)}</div>
-          <div className="grid grid-cols-7 gap-1">{cells.map((date, index) => { if (!date) return <span key={`empty-${index}`} aria-hidden="true" className="aspect-square min-h-10"/>; const dayKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; const isMuhurtham = muhurthamDataMonth === calendarMonthKey && Boolean(muhurthamDates[dayKey]); const isBookedDate = bookings.some((booking) => booking.date === dayKey && booking.status === "booked"); const isSelected = date.toDateString() === selectedDate.toDateString(); return <button key={date.toISOString()} type="button" aria-label={`${date.toLocaleDateString("en-IN", { dateStyle: "full" })}${isBookedDate ? ", booked" : isMuhurtham ? ", Muhurtham" : ", available"}`} aria-pressed={isSelected} onClick={() => { setSelectedDate(date); window.requestAnimationFrame(() => (isBookedDate ? bookingDetailRef.current : calendarStatusRef.current)?.scrollIntoView({ behavior: "smooth", block: "nearest" })); }} style={isSelected ? { outline: "2px solid #000", outlineOffset: "-3px" } : undefined} className={`box-border aspect-square min-h-9 border-2 border-transparent rounded-sm text-xs font-semibold transition-colors sm:min-h-10 sm:text-sm ${isBookedDate ? "bg-red-700 text-white hover:bg-red-800" : isMuhurtham ? "bg-amber-400 text-primary hover:bg-amber-500" : "bg-green-600 text-white hover:bg-green-700"} ${isSelected ? "z-10" : ""}`}>{date.getDate()}</button>; })}</div>
-          <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-[10px] font-medium uppercase tracking-wide"><span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-amber-400"/>Muhurtham</span><span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-red-700"/>Booked</span><span className="flex items-center gap-1.5 text-green-800"><span className="size-2.5 rounded-full bg-green-600"/>Available</span></div>
-          <div ref={calendarStatusRef} aria-live="polite" className={`mt-4 flex min-h-11 items-center justify-center gap-2 px-4 py-2 text-xs font-semibold ${statusBarClass}`}><span className={`size-3 rounded-sm ${isBooked ? "bg-red-500" : selectedMuhurtham ? "bg-amber-500" : "bg-green-500"}`} aria-hidden="true"/><span>Selected Date: {selectedLabel} · {selectedStatus}</span></div>
+          <div className="grid grid-cols-7 gap-1">{cells.map((date, index) => { if (!date) return <span key={`empty-${index}`} aria-hidden="true" className="aspect-square min-h-10"/>; const dayKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; const isMuhurtham = muhurthamDataMonth === calendarMonthKey && Boolean(muhurthamDates[dayKey]); const isBookedDate = bookings.some((booking) => booking.date === dayKey && booking.status === "booked"); const isSelected = date.toDateString() === selectedDate.toDateString(); return <button key={date.toISOString()} type="button" aria-label={`${date.toLocaleDateString("en-IN", { dateStyle: "full" })}${isBookedDate ? ", booked" : isMuhurtham ? ", Muhurtham" : ", available"}`} aria-pressed={isSelected} onClick={() => { setSelectedDate(date); window.requestAnimationFrame(() => (isBookedDate ? bookingDetailRef.current : calendarStatusRef.current)?.scrollIntoView({ behavior: "smooth", block: "nearest" })); }} style={isSelected ? { outline: "2px solid #000", outlineOffset: "-3px" } : undefined} className={`box-border aspect-square min-h-9 border-2 border-transparent rounded-sm text-xs font-semibold transition-colors sm:min-h-10 sm:text-sm ${isBookedDate ? "bg-primary text-primary-foreground hover:bg-wine" : isMuhurtham ? "bg-amber-400 text-primary hover:bg-amber-500" : "bg-green-600 text-white hover:bg-green-700"} ${isSelected ? "z-10" : ""}`}>{date.getDate()}</button>; })}</div>
+          <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-[10px] font-medium uppercase tracking-wide"><span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-amber-400"/>Muhurtham</span><span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-primary"/>Booked</span><span className="flex items-center gap-1.5 text-green-800"><span className="size-2.5 rounded-full bg-green-600"/>Available</span></div>
+          <div ref={calendarStatusRef} aria-live="polite" className={`mt-4 flex min-h-11 items-center justify-center gap-2 px-4 py-2 text-xs font-semibold ${statusBarClass}`}><span className={`size-3 rounded-sm ${isBooked ? "bg-primary" : selectedMuhurtham ? "bg-amber-500" : "bg-green-500"}`} aria-hidden="true"/><span>Selected Date: {selectedLabel} · {selectedStatus}</span></div>
         </div>
       </div>
     </div>
@@ -873,7 +882,7 @@ function HomePage() {
     {/* HERO — solid wine nav bar on top; the banner photo fills the rest of the first screen; heading sits on the photo's empty red wall */}
     <section aria-labelledby="hero-title" className="hero-section flex flex-col bg-primary text-primary-foreground">
       <div className="hero-media relative min-h-0 flex-1 overflow-hidden">
-        <img src={heroBanner} alt="Golden wedding mandapam stage with red and gold flower garlands and guest seating at MRD Mahal" width={1671} height={941} fetchPriority="high" decoding="async" className="hero-image absolute inset-0 h-full w-full object-cover"/>
+        <img src="/hero-800.jpg" srcSet="/hero-480.jpg 480w, /hero-800.jpg 800w, /hero-1600.jpg 1600w" sizes="100vw" alt="Golden wedding mandapam stage with red and gold flower garlands and guest seating at MRD Mahal" width={1736} height={906} fetchPriority="high" decoding="async" className="hero-image absolute inset-0 h-full w-full object-cover"/>
         <div className="hero-bottom-fade" aria-hidden="true"/>
         <div className="relative z-10 mx-auto w-full max-w-7xl px-5 pt-4 text-center sm:px-8 md:pt-7 lg:pt-9">
           <h1 id="hero-title" className="display-heading hero-title-gold mx-auto text-balance text-[clamp(1.45rem,3.3vw,3.3rem)] leading-[1.12]">
@@ -935,7 +944,7 @@ function HomePage() {
     <section className="events-section overflow-hidden py-16 md:py-24" style={eventsBg?{backgroundImage:`url("${eventsBg}")`}:undefined}>
       <div className="section-shell"><SectionTitle>Event Types We Host</SectionTitle></div>
       <div className="mx-auto mt-10 max-w-[90rem] px-3 sm:px-6 md:mt-14">
-        <PhotoBook items={eventTypes.map((t,i)=>[eventImages[i],t,eventDescriptions[i]] as const)} cover={eventBookCover} label="Event types photo book"/>
+        <PhotoBook items={eventTypes.map((t,i)=>[eventImages[i],t,eventDescriptions[i]] as const)} label="Event types photo book"/>
       </div>
     </section>
 
